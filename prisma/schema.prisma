@@ -1,0 +1,157 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  role      String   @default("reporter") // reporter, admin, contractor
+  specialty String?  // for contractors: electrical, plumbing, hvac, general
+  phone     String?  // WhatsApp number for contractors
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tickets           Ticket[]        @relation("ReporterTickets")
+  assignedTickets   Ticket[]        @relation("AssignedContractor")
+  notifications     Notification[]
+  escalatedFrom     SlaEscalation[] @relation("EscalatedFrom")
+  escalatedTo       SlaEscalation[] @relation("EscalatedTo")
+  comments          Comment[]
+  classes           Class[]         @relation("InstructorClasses")
+  createdTemplates  TicketTemplate[] @relation("TemplateCreator")
+  endorsements      TicketEndorsement[] @relation("Endorser")
+}
+
+model Class {
+  id          String   @id @default(cuid())
+  courseCode  String   // e.g., CPIT-455
+  courseName  String   // e.g., Software Engineering II
+  building    String   // e.g., Building A
+  roomId      String   // e.g., A-101
+  schedule    String   // e.g., Sun/Tue 10:00-11:30
+  semester    String   @default("Fall 2025")
+  studentCount Int     @default(30)
+  instructorId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  instructor User     @relation("InstructorClasses", fields: [instructorId], references: [id])
+  tickets    Ticket[] @relation("ClassTickets")
+  endorsements TicketEndorsement[] @relation("ClassEndorsements")
+}
+
+model TicketTemplate {
+  id                 String   @id @default(cuid())
+  title              String   // e.g., "AC Not Working"
+  description        String   // Pre-filled description template
+  category           String   // maintenance, it_support, safety, cleaning
+  defaultPriority    Int      @default(3) // Suggested priority before triage
+  suggestedSpecialty String?  // e.g., hvac, electrical, plumbing, general
+  isSystem           Boolean  @default(true) // System templates vs user-created
+  usageCount         Int      @default(0) // How many times this template was endorsed
+  createdById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  createdBy  User?           @relation("TemplateCreator", fields: [createdById], references: [id])
+  tickets    Ticket[]        @relation("TemplateTickets")
+  endorsements TicketEndorsement[] @relation("TemplateEndorsements")
+}
+
+model Ticket {
+  id                  String   @id @default(cuid())
+  reporterId          String
+  roomId              String
+  description         String
+  priority            Int      @default(3) // 1=immediate, 2=urgent, 3=routine
+  status              String   @default("open") // open, assigned, in_progress, resolved, escalated
+  ticketType          String   @default("maintenance") // maintenance, it_support, safety, cleaning
+  imageUrl            String?
+  assignedContractorId String?
+  slaDeadline         DateTime?
+  acknowledgedAt      DateTime?
+  resolvedAt          DateTime?
+  classId             String?  // Optional link to a class
+  templateId          String?  // Optional link to a template
+  isRepeat            Boolean  @default(false) // Whether this is a repeated issue
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  reporter           User             @relation("ReporterTickets", fields: [reporterId], references: [id])
+  assignedContractor User?            @relation("AssignedContractor", fields: [assignedContractorId], references: [id])
+  class              Class?           @relation("ClassTickets", fields: [classId], references: [id])
+  template           TicketTemplate?  @relation("TemplateTickets", fields: [templateId], references: [id])
+  notifications      Notification[]
+  escalations        SlaEscalation[]
+  comments           Comment[]
+  endorsements       TicketEndorsement[]
+}
+
+model TicketEndorsement {
+  id          String   @id @default(cuid())
+  ticketId    String
+  templateId  String
+  endorsedById String
+  classId     String?
+  customNotes String?  // Doctor's additional notes when endorsing
+  createdAt   DateTime @default(now())
+
+  ticket      Ticket          @relation(fields: [ticketId], references: [id])
+  template    TicketTemplate  @relation("TemplateEndorsements", fields: [templateId], references: [id])
+  endorser    User            @relation("Endorser", fields: [endorsedById], references: [id])
+  class       Class?          @relation("ClassEndorsements", fields: [classId], references: [id])
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  ticketId    String
+  recipientId String
+  channel     String   @default("whatsapp") // whatsapp, email, push
+  status      String   @default("pending") // pending, sent, failed, retrying
+  message     String?
+  sentAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  ticket    Ticket @relation(fields: [ticketId], references: [id])
+  recipient User   @relation(fields: [recipientId], references: [id])
+}
+
+model SlaEscalation {
+  id            String   @id @default(cuid())
+  ticketId      String
+  escalatedFromId String?
+  escalatedToId String?
+  reason        String
+  createdAt     DateTime @default(now())
+
+  ticket        Ticket  @relation(fields: [ticketId], references: [id])
+  escalatedFrom User?   @relation("EscalatedFrom", fields: [escalatedFromId], references: [id])
+  escalatedTo   User?   @relation("EscalatedTo", fields: [escalatedToId], references: [id])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  ticketId  String
+  userId    String
+  content   String
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  details   String?
+  createdAt DateTime @default(now())
+}
